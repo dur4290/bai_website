@@ -64,14 +64,19 @@
 
 /* ---------- Reset / base ---------- */
 * { box-sizing: border-box; margin: 0; padding: 0; }
-html { font-size: 62.5%; } /* 1rem = 10px */
+html { font-size: 62.5%; background: var(--krds-gray-0); } /* 1rem = 10px */
 body {
   font-family: var(--font-sans);
   font-size: 1.7rem; font-weight: 400; line-height: 1.5;
   letter-spacing: 0;
   color: var(--krds-gray-90);
   background: var(--krds-gray-0);
+  /* Next globals.css(레거시 flex body·종이 질감)와 공존하기 위한 중화 규칙 */
+  display: block; min-height: 100vh; position: static;
 }
+/* 레거시 전역 규칙이 !important를 쓰므로 동일 강도로 상쇄 (이 파일이 뒤에 로드되어 이김) */
+html, body { background: var(--krds-gray-0) !important; }
+body::before, body::after { content: none !important; display: none !important; }
 img, svg { vertical-align: middle; }
 a { color: var(--krds-primary-60); text-decoration: none; }
 a:hover { text-decoration: underline; }
@@ -220,6 +225,7 @@ textarea:focus-visible, select:focus-visible, [tabindex]:focus-visible {
   background: var(--krds-gray-0);
   border: 1px solid var(--krds-gray-30); border-radius: var(--r-lg);
   padding: 24px;
+  box-shadow: none; /* 레거시 전역 오프셋 그림자 상쇄 — KRDS는 보더로 구분 */
 }
 .card + .card { margin-top: 16px; }
 .card h2 { font-size: 1.9rem; margin-bottom: 8px; }
@@ -302,12 +308,12 @@ textarea:focus-visible, select:focus-visible, [tabindex]:focus-visible {
   font-size: 1.3rem; color: var(--krds-gray-50);
 }
 
-/* 아바타 — 이니셜 원형 (정부 회청 고정) */
+/* 아바타 — 이니셜 원형 (정부 회청 고정, 레거시 전역 !important 상쇄) */
 .av {
   display: inline-flex; align-items: center; justify-content: center;
   width: 36px; height: 36px; flex-shrink: 0;
   border-radius: var(--r-max);
-  background: var(--krds-secondary-50); color: #fff;
+  background: var(--krds-secondary-50) !important; color: #fff !important;
   font-size: 1.5rem; font-weight: 700;
 }
 .av.sm { width: 28px; height: 28px; font-size: 1.3rem; }

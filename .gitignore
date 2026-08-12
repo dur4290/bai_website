@@ -23,6 +23,7 @@ __pycache__/
 .DS_Store
 *.log
 *.bak
+*.api-key.txt
 
 # Local/internal deployment notes are not part of the collaborator code repo.
 DEPLOY.md

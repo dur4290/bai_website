@@ -50,6 +50,52 @@ cd backend
 venv/bin/python -m pytest -q
 ```
 
+## Goodbai API operations
+
+Codex `/goodbai` should use the API-key endpoint instead of the browser login flow:
+
+```text
+POST /api/post
+X-API-Key: <member-api-key>
+User-Agent: BAI-Goodbai-Codex/1.0 (+https://bai.haiinu.com)
+```
+
+The Flask app validates `X-API-Key` against the active member table before creating a post. If production returns Cloudflare `403`, `Error 1010`, or `browser_signature_banned`, the request was blocked before Flask and is not a BAI password problem.
+
+To rotate a member key without printing it to the terminal:
+
+```bash
+python scripts/member_api_key.py --name "학생이름" --rotate --out "../학생이름.api-key.txt"
+```
+
+To check that a member exists without exposing the key:
+
+```bash
+python scripts/member_api_key.py --name "학생이름" --status
+```
+
+Do not commit API key output files. Prefer writing them outside the repo and delivering the file contents to the member through a secure channel.
+
+### Cloudflare rule for `/api/post`
+
+Recommended production policy: keep normal browser protections for the site, but allow the automation endpoint narrowly.
+
+Create a custom rule above broad block/challenge rules:
+
+```text
+Rule name: Allow Goodbai API post
+Expression:
+(http.host eq "bai.haiinu.com" and
+ http.request.uri.path eq "/api/post" and
+ http.request.method eq "POST" and
+ any(lower(http.request.headers.names[*])[*] eq "x-api-key") and
+ http.user_agent contains "BAI-Goodbai-Codex/")
+Action: Skip
+Skip options: Browser Integrity Check, and only the specific WAF/Bot rule that produced Error 1010 if it still fires.
+```
+
+Do not skip protections for `/api/login` or `/api/web/post`. The origin app still rejects bad keys with `401`, so Cloudflare should only decide whether this narrow API request may reach Flask.
+
 ## Work flow
 
 1. Create a branch.

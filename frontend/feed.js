@@ -5,70 +5,6 @@ async function getMe() {
   return r.json();
 }
 function esc(s) { const d = document.createElement("div"); d.textContent = s == null ? "" : s; return d.innerHTML; }
-function clipText(s, max) {
-  const text = String(s || "").replace(/\s+/g, " ").trim();
-  return text.length > max ? text.slice(0, max - 3) + "..." : text;
-}
-function stripExecutableHtml(s) {
-  return String(s == null ? "" : s)
-    .replace(/<script\b[\s\S]*?<\/script>/gi, "")
-    .replace(/<style\b[\s\S]*?<\/style>/gi, "")
-    .replace(/<iframe\b[\s\S]*?<\/iframe>/gi, "");
-}
-function inlineMarkdown(s) {
-  let out = esc(s);
-  out = out.replace(/`([^`]+)`/g, "<code>$1</code>");
-  out = out.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
-  out = out.replace(/__([^_]+)__/g, "<strong>$1</strong>");
-  out = out.replace(/(^|[^*])\*([^*]+)\*/g, "$1<em>$2</em>");
-  out = out.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, (_m, label, href) => `<a href="${href}" target="_blank" rel="noopener noreferrer">${label}</a>`);
-  return out;
-}
-function markdownHtml(s) {
-  const text = stripExecutableHtml(s).replace(/\r\n?/g, "\n");
-  const lines = text.split("\n");
-  const html = [];
-  let paragraph = [];
-  const flushParagraph = () => {
-    if (!paragraph.length) return;
-    html.push(`<p>${paragraph.map(inlineMarkdown).join("<br>")}</p>`);
-    paragraph = [];
-  };
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
-    if (!line.trim()) { flushParagraph(); continue; }
-    let m = line.match(/^(#{1,3})\s+(.+)$/);
-    if (m) { flushParagraph(); const level = m[1].length; html.push(`<h${level}>${inlineMarkdown(m[2])}</h${level}>`); continue; }
-    if (/^>\s?/.test(line)) {
-      flushParagraph();
-      const quote = [];
-      while (i < lines.length && /^>\s?/.test(lines[i])) quote.push(lines[i++].replace(/^>\s?/, ""));
-      i--;
-      html.push(`<blockquote>${quote.map(inlineMarkdown).join("<br>")}</blockquote>`);
-      continue;
-    }
-    if (/^\s*[-*]\s+/.test(line)) {
-      flushParagraph();
-      const items = [];
-      while (i < lines.length && /^\s*[-*]\s+/.test(lines[i])) items.push(lines[i++].replace(/^\s*[-*]\s+/, ""));
-      i--;
-      html.push(`<ul>${items.map(item => `<li>${inlineMarkdown(item)}</li>`).join("")}</ul>`);
-      continue;
-    }
-    if (/^\s*\d+\.\s+/.test(line)) {
-      flushParagraph();
-      const items = [];
-      while (i < lines.length && /^\s*\d+\.\s+/.test(lines[i])) items.push(lines[i++].replace(/^\s*\d+\.\s+/, ""));
-      i--;
-      html.push(`<ol>${items.map(item => `<li>${inlineMarkdown(item)}</li>`).join("")}</ol>`);
-      continue;
-    }
-    paragraph.push(line);
-  }
-  flushParagraph();
-  return `<div class="md">${html.join("")}</div>`;
-}
-function materialMarkdownHtml(body) { return markdownHtml(body); }
 
 const AV_COLORS = ["#5E6AD2","#0EA5A4","#D97706","#DB2777","#7C3AED","#0891B2","#E11D48","#16A34A","#EA580C","#4F46E5"];
 function avColor(n){let h=0;const s=String(n||"");for(let i=0;i<s.length;i++)h=(h*31+s.charCodeAt(i))>>>0;return AV_COLORS[h%AV_COLORS.length];}
@@ -77,12 +13,10 @@ function fmtDate(s){return s ? esc(String(s).slice(0,10)) : "";}
 
 function feedSidebar(active, isPI) {
   const tab = (href, label, key) => `<a href="${href}" data-view="${key}" class="${active === key ? "on" : ""}">${label}</a>`;
-  const admin = isPI ? `${tab("/admin/members", "멤버 관리", "admin")}` : "";
   const move = isPI ? '<div class="navsec">이동</div><a href="https://os.bai.haiinu.com/" target="_blank" rel="noopener">PI OS</a>' : "";
   return `<aside class="side"><div class="brand">BAI <span class="b">Feed</span></div>
     <div class="navsec">피드</div>
-    ${tab("/", "전체 피드", "home")}${tab("/talent-office", "인력사무소", "talent")}${tab("/projects", "프로젝트", "projects")}${tab("/materials", "자료실", "materials")}${tab("/questions", "막힌 질문", "questions")}${tab("/ask", "문의/FAQ", "ask")}${tab("/members", "멤버", "members")}${tab("/search", "검색", "search")}
-    <div class="navsec">개발</div>${tab("/account?goodbai=1", "Goodbai API", "developer")}${admin}${tab("/account", "계정", "account")}
+    ${tab("/", "전체 피드", "home")}${tab("/projects", "프로젝트", "projects")}${tab("/materials", "자료실", "materials")}${tab("/questions", "막힌 질문", "questions")}${tab("/ask", "문의/FAQ", "ask")}${tab("/members", "멤버", "members")}${tab("/search", "검색", "search")}${tab("/account", "계정", "account")}
     ${move}</aside>`;
 }
 function tagChips(tags) {
@@ -91,17 +25,149 @@ function tagChips(tags) {
 }
 function linkChips(links) {
   if (!links) return "";
-  const items = links.split(/[\s,]+/).filter(u => /^https?:\/\//i.test(u))
-    .map(u => `<a class="linkchip" href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(u.replace(/^https?:\/\//, "").slice(0, 40))}</a>`).join(" ");
+  const items = links.split(/[\s,]+/).filter(Boolean).map(u => {
+    if (/^https?:\/\//i.test(u)) {
+      return `<a class="linkchip" href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(u.replace(/^https?:\/\//, "").slice(0, 40))}</a>`;
+    }
+    return `<span class="linkchip">${esc(u.slice(0, 40))}</span>`;
+  }).join(" ");
   return items ? `<div class="sec"><div class="label">산출물</div><div class="body">${items}</div></div>` : "";
 }
 function sectionsHtml(p) {
   let h = "";
-  if (p.did)     h += `<div class="sec"><div class="label">한 일</div><div class="body">${markdownHtml(p.did)}</div></div>`;
-  if (p.learned) h += `<div class="sec"><div class="label">배운 것</div><div class="body">${markdownHtml(p.learned)}</div></div>`;
-  if (p.blocked) h += `<div class="sec blocked"><div class="label">막힌 점</div><div class="body">${markdownHtml(p.blocked)}</div></div>`;
+  if (p.did)     h += `<div class="sec"><div class="label">한 일</div><div class="body">${esc(p.did)}</div></div>`;
+  if (p.learned) h += `<div class="sec"><div class="label">배운 것</div><div class="body">${esc(p.learned)}</div></div>`;
+  if (p.blocked) h += `<div class="sec blocked"><span class="label">막힌 점</span><span class="body">${esc(p.blocked)}</span></div>`;
   h += linkChips(p.links);
   return h;
+}
+function firstText(s) {
+  return String(s || "").split(/\r?\n/).map(x => x.trim()).find(Boolean) || "";
+}
+function clipText(s, max) {
+  const text = String(s || "").replace(/\s+/g, " ").trim();
+  return text.length > max ? text.slice(0, max - 3) + "..." : text;
+}
+function postTitle(p) {
+  const text = firstText(p.blocked) || firstText(p.did) || firstText(p.learned);
+  return clipText(text || (p.links ? "산출물 공유" : "진행 공유"), 82);
+}
+function compactTagLabels(tags) {
+  if (!tags) return "";
+  return tags.split(/[,\s]+/).filter(Boolean).slice(0, 4).map(t => `<span class="tag compact-tag">${esc(t)}</span>`).join(" ");
+}
+function compactCardHtml(p, me) {
+  const title = postTitle(p);
+  const kind = p.blocked ? "질문" : "기록";
+  const editable = me && p.author_id === me.id;
+  return `<a class="compact-card ${p.blocked ? "has-question" : ""}" href="/post/${p.id}" data-id="${p.id}">
+    <div class="compact-avatar">${avatar(p.author_name)}</div>
+    <div class="compact-main">
+      <div class="compact-meta"><b>${esc(p.author_name)}</b><span>${fmtDate(p.created_at)}</span>${p.source === "skill" ? "<span>스킬</span>" : ""}${p.project_title ? `<span class="projbadge">${esc(p.project_title)}</span>` : ""}</div>
+      <div class="compact-title">${esc(title)}</div>
+      <div class="compact-tags">${compactTagLabels(p.tags)}</div>
+    </div>
+    <div class="compact-side"><span class="compact-kind">${kind}</span><span>공감 ${p.reaction_count || 0}</span><span>댓글 ${p.comment_count || 0}</span>${editable ? "<span>내 글</span>" : ""}</div>
+  </a>`;
+}
+function memberMapHtml(members, posts) {
+  const byMember = {};
+  (posts || []).forEach(p => {
+    const bucket = byMember[p.author_id] || (byMember[p.author_id] = { tags: {}, last: "" });
+    bucket.last = bucket.last && bucket.last > p.created_at ? bucket.last : p.created_at;
+    (p.tags || "").split(/[,\s]+/).filter(Boolean).forEach(t => bucket.tags[t] = (bucket.tags[t] || 0) + 1);
+  });
+  const rows = (members || []).slice(0, 6).map(m => {
+    const data = byMember[m.id] || { tags: {}, last: m.last_post_at || "" };
+    const tags = Object.entries(data.tags).sort((a, b) => b[1] - a[1]).slice(0, 2).map(([t]) => `<span>${esc(t)}</span>`).join("");
+    const last = data.last || m.last_post_at || "";
+    return `<a class="map-row" href="/member/${m.id}">
+      ${avatar(m.name)}<div class="map-main"><b>${esc(m.name)}${m.role === "pi" ? " · PI" : ""}</b>
+      <div class="map-tags">${tags || "<span>관찰중</span>"}</div></div><div class="map-stat">글 ${m.post_count || 0}<br><small>${last ? fmtDate(last) : "아직 없음"}</small></div>
+    </a>`;
+  }).join("");
+  return `<div class="w member-map"><h3>멤버 맵</h3>${rows || '<p class="muted">아직 멤버 활동이 없습니다.</p>'}</div>`;
+}
+function weeklyCheckinHtml(w, mine) {
+  const total = w && w.total ? w.total : 0;
+  const reported = w && w.reported ? w.reported : [];
+  const missing = w && w.missing ? w.missing : [];
+  const faces = reported.slice(0, 8).map(m =>
+    `<a class="checkin-person" href="/member/${m.id}" title="${esc(m.name)}">${avatar(m.name)}<span>${esc(m.name)}</span></a>`
+  ).join("");
+  const missingNames = missing.slice(0, 4).map(m => `<a class="checkin-miss" href="/member/${m.id}">${esc(m.name)}</a>`).join("");
+  const more = missing.length > 4 ? `<span class="checkin-more">외 ${missing.length - 4}명</span>` : "";
+  return `<div class="checkin-copy"><span>이번 주 BAI 체크인</span><strong>${reported.length}명이 기록 남김</strong></div>
+    <div class="checkin-count"><b>${total ? `${reported.length}/${total}` : "-"}</b><span>내 기록 ${mine}</span></div>
+    <div class="checkin-people">${faces || '<span class="muted">아직 이번 주 기록이 없습니다.</span>'}</div>
+    <div class="checkin-missing"><span>아직</span>${missing.length ? missingNames + more : '<b>전원 체크인 완료</b>'}</div>`;
+}
+function wallWidgetHtml() {
+  return `<div class="w live-wall">
+    <div class="wall-title"><h3>BAI 라이브 응원</h3><span>LIVE</span></div>
+    <div class="wall-stream" id="wallStream"><div class="wall-empty">응원 채팅을 기다리는 중</div></div>
+    <form class="wall-form" id="wallForm"><input id="wallInput" maxlength="80" autocomplete="off" placeholder="익명으로 짧게 남기기"><button type="submit">전송</button></form>
+    <p class="wall-error" id="wallErr"></p>
+  </div>`;
+}
+async function loadWallMessages(animate) {
+  const stream = document.getElementById("wallStream");
+  if (!stream) return;
+  const r = await fetch("/api/wall?limit=8").catch(() => null);
+  if (!r || !r.ok) return;
+  const data = await r.json();
+  const messages = data.messages || [];
+  const prevLast = Number(stream.dataset.lastId || 0);
+  const last = messages.length ? messages[messages.length - 1].id : 0;
+  stream.dataset.lastId = last;
+  stream.innerHTML = messages.length ? messages.map(m =>
+    `<div class="chat-line ${animate && m.id > prevLast ? "new" : ""}"><span class="chat-name">익명</span><span class="chat-body">${esc(m.body)}</span></div>`
+  ).join("") : '<div class="wall-empty">응원 채팅을 기다리는 중</div>';
+}
+function wireWall() {
+  const form = document.getElementById("wallForm");
+  if (!form) return;
+  const input = document.getElementById("wallInput");
+  const err = document.getElementById("wallErr");
+  loadWallMessages(false);
+  WALL_POLL = setInterval(() => loadWallMessages(true), 5000);
+  form.onsubmit = async e => {
+    e.preventDefault();
+    const body = input.value.trim();
+    err.textContent = "";
+    if (!body) return;
+    const r = await fetch("/api/wall", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ body }) });
+    if (r.ok) {
+      input.value = "";
+      await loadWallMessages(true);
+    } else {
+      let message = "전송하지 못했습니다. 잠시 후 다시 시도해주세요.";
+      const data = await r.json().catch(() => null);
+      if (r.status === 401) message = "로그인이 필요합니다.";
+      else if (r.status === 404) message = "서버가 아직 새 코드로 실행되지 않았습니다.";
+      else if (data && data.error === "message too long") message = "80자 이내로 남겨주세요.";
+      else if (data && data.error === "message required") message = "응원 문장을 입력해주세요.";
+      err.textContent = message;
+    }
+  };
+}
+function detailLinksHtml(links) {
+  if (!links) return "";
+  const items = links.split(/[\s,]+/).filter(Boolean).map(u => {
+    if (/^https?:\/\//i.test(u)) {
+      return `<a class="linkchip" href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(u.replace(/^https?:\/\//, "").slice(0, 56))}</a>`;
+    }
+    return `<span class="linkchip">${esc(u.slice(0, 56))}</span>`;
+  }).join(" ");
+  return items ? `<section class="detail-section"><h2>산출물</h2><div class="detail-body">${items}</div></section>` : "";
+}
+function detailSectionsHtml(p) {
+  let h = "";
+  if (p.did) h += `<section class="detail-section"><h2>한 일</h2><div class="detail-body">${esc(p.did)}</div></section>`;
+  if (p.learned) h += `<section class="detail-section"><h2>배운 것</h2><div class="detail-body">${esc(p.learned)}</div></section>`;
+  if (p.blocked) h += `<section class="detail-section question"><h2>막힌 점</h2><div class="detail-body">${esc(p.blocked)}</div></section>`;
+  h += detailLinksHtml(p.links);
+  return h || `<section class="detail-section"><h2>내용</h2><div class="detail-body">아직 본문이 없습니다.</div></section>`;
 }
 function projectOptions(projects, selected) {
   const opts = (projects || []).map(p => `<option value="${p.id}" ${String(selected || "") === String(p.id) ? "selected" : ""}>${esc(p.title)}</option>`).join("");
@@ -124,41 +190,13 @@ async function toggleReact(pid, btn) {
 }
 function wireReacts(root) { (root || document).querySelectorAll(".reactBtn").forEach(b => b.onclick = () => toggleReact(b.dataset.id, b)); }
 
-function wallHtml() {
-  return `<div class="w wall"><div class="wall-head"><h3>응원 한마디</h3><span>실시간</span></div>
-    <div class="wall-stream" id="wallStream"><div class="muted">응원 한마디를 기다리고 있습니다.</div></div>
-    <form class="wall-form" id="wallForm"><input id="wallInput" maxlength="80" autocomplete="off" placeholder="익명으로 짧게 남겨 주세요" aria-label="응원 한마디"><button class="primary" type="submit">남기기</button></form>
-    <p class="err" id="wallErr"></p></div>`;
-}
-async function wireWall() {
-  const stream = document.getElementById("wallStream");
-  const form = document.getElementById("wallForm");
-  const input = document.getElementById("wallInput");
-  const err = document.getElementById("wallErr");
-  if (!stream || !form || !input || !err) return;
-  const load = async () => {
-    const r = await fetch("/api/wall?limit=8").catch(() => null);
-    const data = r && r.ok ? await r.json() : { messages: [] };
-    const messages = data.messages || [];
-    stream.innerHTML = messages.length
-      ? messages.map(m => `<div class="wall-message">${esc(m.body)}<span>${fmtDate(m.created_at)}</span></div>`).join("")
-      : '<div class="muted">응원 한마디를 기다리고 있습니다.</div>';
-  };
-  form.onsubmit = async (event) => {
-    event.preventDefault();
-    const body = input.value.trim();
-    err.textContent = "";
-    if (!body) return;
-    const r = await fetch("/api/wall", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ body }) });
-    if (!r.ok) { err.textContent = "남기지 못했습니다. 잠시 후 다시 시도하세요."; return; }
-    input.value = "";
-    await load();
-  };
-  await load();
-}
-
 let FEED_ME = null;
 let FEED_PROJECTS = [];
+let WALL_POLL = null;
+function clearWallPoll() {
+  if (WALL_POLL) clearInterval(WALL_POLL);
+  WALL_POLL = null;
+}
 
 // ---------------- 뷰: 홈 ----------------
 async function renderHome(view) {
@@ -176,9 +214,11 @@ async function renderHome(view) {
   const ALL = await (await fetch("/api/feed")).json();
   const q = await fetch("/api/questions").then(r => r.ok ? r.json() : null).catch(() => null);
   const w = await fetch("/api/weekly").then(r => r.ok ? r.json() : null).catch(() => null);
+  const members = await fetch("/api/members").then(r => r.ok ? r.json() : []).catch(() => []);
   const mine = ALL.filter(p => p.author_id === FEED_ME.id).length;
-  document.getElementById("summary").innerHTML = `<div><span class="k">이번 주 보고</span><b>${w ? `${w.reported_count}/${w.total}` : "-"}</b></div>
-    <div><span class="k">내 기록</span><b>${mine}</b></div><div><span class="k">답 기다림</span><b>${q ? q.posts.length : "-"}</b></div>`;
+  const summary = document.getElementById("summary");
+  summary.className = "checkin-board";
+  summary.innerHTML = weeklyCheckinHtml(w, mine);
   if (mine === 0) {
     document.getElementById("summary").insertAdjacentHTML("afterend",
       `<button class="first-cta" id="firstPostCta">첫 진행 공유를 남겨보세요</button>`);
@@ -192,8 +232,7 @@ async function renderHome(view) {
     let list = ALL;
     if (FILTER === "mine") list = ALL.filter(p => p.author_id === FEED_ME.id);
     else if (FILTER === "blocked") list = ALL.filter(p => p.blocked);
-    document.getElementById("feedlist").innerHTML = list.length ? list.map(p => cardHtml(p, FEED_ME)).join("") : '<div class="empty-card">조건에 맞는 글이 없습니다.</div>';
-    wireReacts(document.getElementById("feedlist"));
+    document.getElementById("feedlist").innerHTML = list.length ? `<div class="compact-feed">${list.map(p => compactCardHtml(p, FEED_ME)).join("")}</div>` : '<div class="empty-card">조건에 맞는 글이 없습니다.</div>';
   };
   draw();
   document.getElementById("newBtn").onclick = () => {
@@ -212,27 +251,13 @@ async function renderHome(view) {
   document.querySelectorAll("#filters button").forEach(b => b.onclick = () => {
     document.querySelectorAll("#filters button").forEach(x => x.classList.remove("active")); b.classList.add("active"); FILTER = b.dataset.f; draw();
   });
-  // 우측 레일
-  let html = "";
-  if (w && w.total) {
-    const miss = w.missing.map(m => `<a class="miss" href="/member/${m.id}">${esc(m.name)}</a>`).join(" ");
-    html += `<div class="w"><h3>이번 주 보고</h3><div class="statbig"><span class="n">${w.reported_count}</span><span class="of">/ ${w.total}명</span></div>
-      <div style="margin-top:6px">${w.missing.length ? '<span class="muted" style="font-size:.76rem">미보고</span><br>' + miss : '<span class="muted" style="font-size:.8rem">전원 보고 완료</span>'}</div></div>`;
-  }
-  const qs = (q && q.posts || []).slice(0, 4);
-  if (qs.length) html += `<div class="w"><h3>미해결 질문</h3>` + qs.map(p => `<div class="it"><a href="/post/${p.id}" style="text-decoration:none"><b>${esc((p.blocked || "").slice(0, 28))}</b></a><br><span class="muted">${esc(p.author_name)}</span></div>`).join("") + `</div>`;
-  const counts = {};
-  ALL.forEach(p => (p.tags || "").split(/[,\s]+/).filter(Boolean).forEach(t => counts[t] = (counts[t] || 0) + 1));
-  const top = Object.entries(counts).sort((a, b) => b[1] - a[1]).slice(0, 8);
-  if (top.length) html += `<div class="w"><h3>인기 태그</h3><div class="tc">` + top.map(([t]) => `<a href="/tag/${encodeURIComponent(t)}">${esc(t)}</a>`).join("") + `</div></div>`;
-  html += wallHtml();
-  document.getElementById("rail").innerHTML = html;
+  document.getElementById("rail").innerHTML = memberMapHtml(members, ALL) + wallWidgetHtml();
   wireWall();
 }
 
 // ---------------- 뷰: 글 상세 ----------------
 async function renderPostDetail(view, pid) {
-  view.innerHTML = `<div class="content"><div id="detail"></div>
+  view.innerHTML = `<div class="content post-detail-page"><div id="detail"></div>
     <div class="editor hidden" id="editor"><label>한 일/결과</label><textarea id="did"></textarea><label>배운 것</label><textarea id="learned"></textarea>
     <label>막힌 점/질문</label><textarea id="blocked"></textarea>${projectOptions(FEED_PROJECTS)}<input class="tags" id="tags" placeholder="태그"><input class="tags" id="links" placeholder="산출물 링크 (공백 구분)">
     <button class="primary" id="saveBtn" style="margin-left:0">저장</button></div>
@@ -241,9 +266,15 @@ async function renderPostDetail(view, pid) {
   if (!r.ok) { document.getElementById("detail").textContent = "글을 찾을 수 없습니다."; return; }
   const data = await r.json(); const POST = data.post;
   const reacted = (data.reacted_by || []).includes(FEED_ME.id);
-  document.getElementById("detail").innerHTML = `<div class="card"><div class="head">${avatar(POST.author_name)}<a class="author" href="/member/${POST.author_id}">${esc(POST.author_name)}</a>
-    <span>· ${fmtDate(POST.created_at)}</span>${POST.project_title ? `<span class="projbadge">${esc(POST.project_title)}</span>` : ""}${tagChips(POST.tags)}<span class="spacer"></span>${POST.author_id === FEED_ME.id ? '<button id="editBtn">수정</button>' : ''}</div>
-    ${sectionsHtml(POST)}<div class="actions"><button class="reactBtn ${reacted ? 'reacted' : ''}" data-id="${pid}">공감 <span class="rc">${POST.reaction_count}</span></button></div></div>`;
+  document.getElementById("detail").innerHTML = `<article class="post-detail-card">
+    <header class="post-detail-head">
+      <div class="post-detail-meta">${avatar(POST.author_name)}<a class="author" href="/member/${POST.author_id}">${esc(POST.author_name)}</a>
+        <span>${fmtDate(POST.created_at)}</span>${POST.source === "skill" ? "<span>스킬</span>" : ""}${POST.project_title ? `<span class="projbadge">${esc(POST.project_title)}</span>` : ""}${tagChips(POST.tags)}<span class="spacer"></span>${POST.author_id === FEED_ME.id ? '<button id="editBtn">수정</button>' : ''}</div>
+      <h1>${esc(postTitle(POST))}</h1>
+    </header>
+    <div class="post-detail-body">${detailSectionsHtml(POST)}</div>
+    <div class="post-detail-actions"><button class="reactBtn ${reacted ? 'reacted' : ''}" data-id="${pid}">공감 <span class="rc">${POST.reaction_count}</span></button></div>
+  </article>`;
   document.querySelector(".reactBtn").onclick = e => toggleReact(pid, e.currentTarget);
   document.getElementById("comments").innerHTML = data.comments.map(c => `<div class="comment"><span class="who">${esc(c.author_name)}</span>: ${esc(c.body)}</div>`).join("");
   if (POST.author_id === FEED_ME.id) document.getElementById("editBtn").onclick = () => {
@@ -329,7 +360,7 @@ async function renderMaterials(view) {
     return `<div class="card material-card" data-material="${m.id}">
       <div class="head">${avatar(m.author_name)}<span class="author">${esc(m.title)}</span><span>· ${esc(meta)}</span><span class="spacer"></span>${canEdit ? `<button data-edit-material="${m.id}">수정</button><button data-delete-material="${m.id}">삭제</button>` : ""}</div>
       ${m.url ? `<div class="sec"><div class="label">링크</div><div class="body"><a class="linkchip" href="${esc(m.url)}" target="_blank" rel="noopener noreferrer">${esc(m.url)}</a></div></div>` : ""}
-      ${m.body ? `<div class="sec"><div class="label">본문</div><div class="body">${materialMarkdownHtml(m.body)}</div></div>` : ""}
+      ${m.body ? `<div class="sec"><div class="label">본문</div><div class="body">${esc(m.body)}</div></div>` : ""}
     </div>`;
   };
   const load = async () => {
@@ -516,83 +547,6 @@ async function renderTag(view, tag) {
   wireReacts(document.getElementById("feedlist"));
 }
 
-// ---------------- 뷰: 개발자 API ----------------
-async function renderDeveloper(view) {
-  view.innerHTML = `<div class="content">
-    <h2 class="page-title">개발자 API</h2>
-    <p class="muted" style="margin-top:-8px">Codex /goodbai 또는 개인 스크립트가 BAI 피드에 글을 올릴 때 쓰는 개인 API key입니다. 단체 채팅방이나 GitHub에 올리지 마세요.</p>
-    <div class="editor">
-      <div class="editor-head"><b>내 Goodbai API key</b><span>학생 워크스페이스의 <code>python scripts\\bai_feed_config.py</code>에 한 번 저장합니다.</span></div>
-      <label>이름</label><input class="tags" id="devName" readonly>
-      <label>API key</label><input class="tags" id="devKey" readonly>
-      <div class="editor-actions"><p class="err" id="devMsg"></p><button class="primary" id="copyDevKeyBtn" style="margin-left:0">복사</button><button id="rotateDevKeyBtn">재발급</button></div>
-    </div>
-    <div class="card">
-      <div class="sec"><div class="label">학생 설정 명령</div><div class="body"><code>python scripts\\bai_feed_config.py</code></div></div>
-      <div class="sec"><div class="label">Codex 사용</div><div class="body">작업 후 Codex에게 <b>/goodbai</b>를 실행하라고 말하면 진행 보고를 정리해 전송합니다.</div></div>
-      <div class="sec"><div class="label">API endpoint</div><div class="body"><code>POST https://bai.haiinu.com/api/post</code><br><code>X-API-Key: 내 API key</code></div></div>
-    </div>
-    <div class="card"><div class="sec"><div class="label">curl 예시</div><pre id="devCurl" style="white-space:pre-wrap;overflow:auto"></pre></div></div>
-  </div>`;
-  const load = async () => {
-    const r = await fetch("/api/me?api_key=1");
-    if (!r.ok) { devMsg.textContent = "API key를 불러오지 못했습니다."; return; }
-    const d = await r.json();
-    devName.value = d.name || "";
-    devKey.value = d.api_key || "";
-    devCurl.textContent = `curl -X POST https://bai.haiinu.com/api/post \\\n  -H 'Content-Type: application/json; charset=utf-8' \\\n  -H 'User-Agent: BAI-Goodbai-Codex/1.0 (+https://bai.haiinu.com)' \\\n  -H 'X-API-Key: ${d.api_key || "YOUR_API_KEY"}' \\\n  -d '{"did":"오늘 한 일","learned":"배운 것","blocked":"없음","tags":"goodbai","links":"","project_id":null}'`;
-  };
-  copyDevKeyBtn.onclick = async () => {
-    await navigator.clipboard.writeText(devKey.value);
-    devMsg.classList.remove("err"); devMsg.classList.add("muted"); devMsg.textContent = "복사했습니다.";
-  };
-  rotateDevKeyBtn.onclick = async () => {
-    if (!confirm("API key를 재발급하면 기존 key는 즉시 사용할 수 없습니다. 계속할까요?")) return;
-    const r = await fetch("/api/me", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "regenerate_api_key" }) });
-    if (r.ok) { await load(); devMsg.classList.remove("err"); devMsg.classList.add("muted"); devMsg.textContent = "새 API key를 발급했습니다."; }
-    else { devMsg.classList.add("err"); devMsg.textContent = "재발급 실패"; }
-  };
-  await load();
-}
-
-async function renderAdminMembers(view) {
-  view.innerHTML = `<div class="content">
-    <h2 class="page-title">멤버 관리</h2>
-    <p class="muted" style="margin-top:-8px">PI 전용입니다. 학생 API key 재발급과 role/status 변경을 관리합니다.</p>
-    <div id="adminMsg" class="muted"></div><div id="adminMembers"></div>
-  </div>`;
-  const roleOptions = ["student", "admin_student", "developer", "operator", "pi"];
-  const statusOptions = ["active", "disabled"];
-  const load = async () => {
-    const r = await fetch("/api/admin/members");
-    if (!r.ok) { adminMembers.innerHTML = '<div class="empty-card">PI 계정만 접근할 수 있습니다.</div>'; return; }
-    const data = await r.json();
-    adminMembers.innerHTML = (data.members || []).map(m => `<div class="card" data-member="${m.id}">
-      <div class="head">${avatar(m.name)}<span class="author">${esc(m.name)}</span><span>· 글 ${m.post_count || 0}개 · ${esc(m.status)}</span><span class="spacer"></span><button data-rotate-member="${m.id}">API key 재발급</button></div>
-      <div class="sec"><div class="label">권한</div><div class="body">
-        <select class="tags" data-role-member="${m.id}">${roleOptions.map(x => `<option value="${x}" ${m.role === x ? "selected" : ""}>${x}</option>`).join("")}</select>
-        <select class="tags" data-status-member="${m.id}">${statusOptions.map(x => `<option value="${x}" ${m.status === x ? "selected" : ""}>${x}</option>`).join("")}</select>
-        <button data-save-member="${m.id}">저장</button>
-      </div></div>
-      <div class="sec hidden" id="newkey-${m.id}"><div class="label">새 API key</div><div class="body"><code></code></div></div>
-    </div>`).join("");
-    adminMembers.querySelectorAll("[data-rotate-member]").forEach(b => b.onclick = async () => {
-      if (!confirm("이 학생의 API key를 재발급할까요? 기존 key는 무효화됩니다.")) return;
-      const r = await fetch(`/api/admin/members/${b.dataset.rotateMember}/api-key/regenerate`, { method: "POST" });
-      if (r.ok) { const d = await r.json(); const box = document.getElementById(`newkey-${b.dataset.rotateMember}`); box.classList.remove("hidden"); box.querySelector("code").textContent = d.api_key; }
-      else alert("재발급 실패");
-    });
-    adminMembers.querySelectorAll("[data-save-member]").forEach(b => b.onclick = async () => {
-      const id = b.dataset.saveMember;
-      const payload = { role: document.querySelector(`[data-role-member="${id}"]`).value, status: document.querySelector(`[data-status-member="${id}"]`).value };
-      const r = await fetch(`/api/admin/members/${id}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
-      if (r.ok) { adminMsg.textContent = "저장했습니다."; load(); }
-      else alert("저장 실패: 자기 자신의 PI 권한은 낮출 수 없습니다.");
-    });
-  };
-  await load();
-}
-
 // ---------------- 뷰: 계정 ----------------
 async function renderAccount(view) {
   view.innerHTML = `<div class="content">
@@ -628,70 +582,24 @@ async function renderAccount(view) {
   };
 }
 
-// ---------------- 뷰: 인력사무소 ----------------
-const TALENT_STATUS = {
-  submitted: ["검토 대기", "submitted"],
-  accepted: ["매칭 대기", "accepted"],
-  assigned: ["해결 중", "assigned"],
-  ready_for_review: ["완료 확인 대기", "review"],
-  changes_requested: ["보완 요청", "review"],
-  completed: ["완료", "completed"],
-  declined: ["반려", "declined"],
-  approval_required: ["승인 필요", "declined"],
-};
-function talentBadge(status) {
-  const [label, tone] = TALENT_STATUS[status] || [status, "submitted"];
-  return `<span class="talent-status talent-status--${tone}">${esc(label)}</span>`;
-}
-async function renderTalentOffice(view) {
-  view.innerHTML = `<div class="content"><div class="bar"><div><h1>인력사무소</h1><p class="subhead">학과의 반복되는 문제를 학생이 함께 해결합니다.</p></div><button class="writebtn" id="newTalentBtn">개선 요청하기</button></div>
-    <div class="editor hidden" id="talentEditor"><div class="editor-head"><b>시스템 개선 요청</b><span>개인 문의나 시설 민원 대신, 여러 구성원이 반복해서 겪는 문제를 적어 주세요. 네 항목 모두 필수입니다.</span></div>
-    <label for="trTitle">요청 제목</label><input class="tags" id="trTitle" placeholder="예: 수강 안내 반복 질문 줄이기" aria-required="true"><label for="trProblem">현재 문제</label><textarea id="trProblem" aria-required="true"></textarea><label for="trOutcome">원하는 결과</label><textarea id="trOutcome" aria-required="true"></textarea><label for="trScope">왜 시스템 개선인가요?</label><textarea id="trScope" placeholder="누가 얼마나 자주 겪는지 적어 주세요." aria-required="true"></textarea><div class="editor-actions"><p class="err" id="trErr" aria-live="polite"></p><button class="primary" id="trSubmit" style="margin-left:0">요청 등록하기</button><button class="talent-cancel" id="trCancel">취소</button></div></div><div id="talentList"></div></div>`;
-  const list = document.getElementById("talentList"), newButton = document.getElementById("newTalentBtn"), editor = document.getElementById("talentEditor"), submit = document.getElementById("trSubmit"), cancel = document.getElementById("trCancel"), title = document.getElementById("trTitle"), problem = document.getElementById("trProblem"), outcome = document.getElementById("trOutcome"), scope = document.getElementById("trScope"), error = document.getElementById("trErr");
-  const r = await fetch("/api/talent-office"); const data = await r.json();
-  list.innerHTML = (data.requests || []).length ? data.requests.map(item => `<a class="card project-card" href="/talent-office/${item.id}" style="display:block;text-decoration:none;color:inherit"><div class="head"><b>${esc(item.title)}</b><span class="spacer"></span>${talentBadge(item.status)}</div><div class="sec"><div class="label">요청자</div><div class="body">${esc(item.requester_name)}</div></div><div class="sec"><div class="label">문제</div><div class="body">${esc(clipText(item.problem, 140))}</div></div></a>`).join("") : '<div class="empty-card">아직 등록된 요청이 없습니다. 학과가 반복해서 겪는 문제를 첫 요청으로 남겨 보세요.</div>';
-  newButton.onclick = () => { editor.classList.toggle("hidden"); if (!editor.classList.contains("hidden")) title.focus(); };
-  cancel.onclick = () => editor.classList.add("hidden");
-  submit.onclick = async () => { const payload={title:title.value.trim(),problem:problem.value.trim(),expected_outcome:outcome.value.trim(),system_scope_reason:scope.value.trim()}; error.textContent=""; if(Object.values(payload).some(v=>!v)){error.textContent="네 항목을 모두 입력해 주세요.";return;} const res=await fetch("/api/talent-office",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)}); if(res.ok) navigate("/talent-office"); else error.textContent="요청을 저장하지 못했습니다. 잠시 후 다시 시도해 주세요."; };
-}
-async function renderTalentDetail(view, rid) {
-  const r = await fetch(`/api/talent-office/${rid}`); if (!r.ok) { view.innerHTML='<div class="content"><div class="empty-card">요청을 찾을 수 없거나 접근 권한이 없습니다.</div></div>'; return; }
-  const d = await r.json(), item = d.request, mine = item.requester_member_id === FEED_ME.id, operator = ["operator","pi"].includes(FEED_ME.role), assigned = (d.assignees || []).some(a=>a.member_id===FEED_ME.id);
-  view.innerHTML = `<div class="content"><a href="/talent-office">← 인력사무소</a><div class="profile-head"><div class="meta talent-meta">${talentBadge(item.status)}<span>요청자 ${esc(item.requester_name)}</span></div><h2>${esc(item.title)}</h2><div class="sec"><div class="label">문제</div><div class="body">${esc(item.problem)}</div></div><div class="sec"><div class="label">기대 결과</div><div class="body">${esc(item.expected_outcome)}</div></div><div class="sec"><div class="label">시스템 개선 근거</div><div class="body">${esc(item.system_scope_reason)}</div></div><div class="sec"><div class="label">담당자</div><div class="body">${d.assignees.length ? d.assignees.map(a=>`${esc(a.name)} · ${esc(a.role||'담당')} · ${Math.round(a.allocation_ratio*100)}%`).join('<br>') : '아직 매칭 전'}</div></div>${item.solution_summary||item.solution_url?`<div class="sec"><div class="label">결과물</div><div class="body">${esc(item.solution_summary)} ${item.solution_url?`<a href="${esc(item.solution_url)}" target="_blank" rel="noopener noreferrer">열기 ↗</a>`:''}</div></div>`:''}</div><div id="talentActions"></div></div>`;
-  const actions = document.getElementById('talentActions');
-  if (operator && item.status === 'submitted') actions.innerHTML=`<div class="editor"><div class="editor-head"><b>운영 검토</b><span>수락하면 담당자 매칭 단계로 넘어갑니다.</span></div><label for="reviewNote">운영 판단 메모</label><textarea id="reviewNote"></textarea><div class="editor-actions"><button class="primary" id="acceptBtn" style="margin-left:0">수락하기</button><button id="declineBtn">반려</button></div></div>`;
-  if (operator && item.status === 'accepted') actions.insertAdjacentHTML('beforeend', `<div class="editor"><div class="editor-head"><b>담당자 매칭</b><span>담당 학생이 합의한 배분 비중의 합은 100%여야 합니다.</span></div><label>담당자와 배분 비중</label><textarea id="assigneeRows" placeholder="멤버 ID, 비중(%)\n예: 12, 60\n예: 18, 40"></textarea><button class="primary" id="assignBtn" style="margin-left:0">담당자 배정</button></div>`);
-  if (assigned && item.status === 'assigned') actions.insertAdjacentHTML('beforeend', `<div class="editor"><div class="editor-head"><b>해결 보고</b><span>결과물 링크와 해결 내용을 요청자에게 전달합니다.</span></div><label for="solutionSummary">해결 요약</label><textarea id="solutionSummary"></textarea><label for="solutionUrl">결과물 링크</label><input class="tags" id="solutionUrl"><button class="primary" id="solutionBtn" style="margin-left:0">완료 확인 요청</button></div>`);
-  if (mine && item.status === 'ready_for_review') actions.insertAdjacentHTML('beforeend', `<div class="editor"><div class="editor-head"><b>결과물 확인</b><span>완료를 인정하면 담당자에게 총 10점이 배분됩니다.</span></div><div class="editor-actions"><button class="primary" id="completeBtn" style="margin-left:0">완료 인정 · 10점 지급</button><button id="changesBtn">보완 요청</button></div></div>`);
-  const decide = async(status)=>{const note=document.getElementById('reviewNote');const rr=await fetch(`/api/talent-office/${rid}/review`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({status,review_note:note ? note.value.trim() : ''})});if(rr.ok)route(`/talent-office/${rid}`,false);}; if(acceptBtn)acceptBtn.onclick=()=>decide('accepted'); if(declineBtn)declineBtn.onclick=()=>decide('declined');
-  if(assignBtn)assignBtn.onclick=async()=>{const assignees=assigneeRows.value.trim().split(/\n+/).map(line=>line.split(',').map(v=>v.trim())).map(([id,ratio])=>({member_id:Number(id),allocation_ratio:Number(ratio)/100}));const total=assignees.reduce((sum,a)=>sum+a.allocation_ratio,0);if(!assignees.length||assignees.some(a=>!a.member_id||!a.allocation_ratio)||Math.abs(total-1)>0.000001){alert('담당자 ID와 비중을 확인해 주세요. 비중의 합은 정확히 100%여야 합니다.');return;}const rr=await fetch(`/api/talent-office/${rid}/assignees`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({assignees})});if(rr.ok)route(`/talent-office/${rid}`,false);else alert('배정하지 못했습니다. 멤버 ID와 비중을 확인해 주세요.');};
-  if(solutionBtn)solutionBtn.onclick=async()=>{const rr=await fetch(`/api/talent-office/${rid}/solution`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({solution_summary:solutionSummary.value.trim(),solution_url:solutionUrl.value.trim()})});if(rr.ok)route(`/talent-office/${rid}`,false);};
-  if(completeBtn)completeBtn.onclick=async()=>{const rr=await fetch(`/api/talent-office/${rid}/decision`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({decision:'completed'})});if(rr.ok)route(`/talent-office/${rid}`,false);}; if(changesBtn)changesBtn.onclick=async()=>{await fetch(`/api/talent-office/${rid}/decision`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({decision:'changes_requested'})});route(`/talent-office/${rid}`,false);};
-}
-
 // ---------------- 라우터 ----------------
 function matchRoute(path) {
-  const url = new URL(path, location.origin);
-  const pathname = url.pathname;
-  if (pathname === "/" || pathname === "") return ["home", renderHome];
-  if (pathname === "/questions") return ["questions", renderQuestions];
-  if (pathname === "/ask") return ["ask", renderAsk];
-  if (pathname === "/projects") return ["projects", renderProjects];
-  if (pathname === "/talent-office") return ["talent", renderTalentOffice];
-  if (pathname.startsWith("/talent-office/")) { const id = +pathname.split("/")[2]; return ["talent", v => renderTalentDetail(v, id)]; }
-  if (pathname.startsWith("/projects/")) { const id = +pathname.split("/")[2]; return ["projects", v => renderProjectDetail(v, id)]; }
-  if (pathname === "/materials") return ["materials", renderMaterials];
-  if (pathname === "/members") return ["members", renderMembers];
-  if (pathname === "/developer" || pathname === "/goodbai" || (pathname === "/account" && url.searchParams.get("goodbai") === "1")) return ["developer", renderDeveloper];
-  if (pathname === "/admin/members") return ["admin", renderAdminMembers];
-  if (pathname === "/account") return ["account", renderAccount];
-  if (pathname.startsWith("/search")) return ["search", renderSearch];
-  if (pathname.startsWith("/post/")) { const id = +pathname.split("/")[2]; return ["", v => renderPostDetail(v, id)]; }
-  if (pathname.startsWith("/member/")) { const id = +pathname.split("/")[2]; return ["", v => renderMemberProfile(v, id)]; }
-  if (pathname.startsWith("/tag/")) { const t = decodeURIComponent(pathname.split("/")[2] || ""); return ["", v => renderTag(v, t)]; }
+  if (path === "/" || path === "") return ["home", renderHome];
+  if (path === "/questions") return ["questions", renderQuestions];
+  if (path === "/ask") return ["ask", renderAsk];
+  if (path === "/projects") return ["projects", renderProjects];
+  if (path.startsWith("/projects/")) { const id = +path.split("/")[2]; return ["projects", v => renderProjectDetail(v, id)]; }
+  if (path === "/materials") return ["materials", renderMaterials];
+  if (path === "/members") return ["members", renderMembers];
+  if (path === "/account") return ["account", renderAccount];
+  if (path.startsWith("/search")) return ["search", renderSearch];
+  if (path.startsWith("/post/")) { const id = +path.split("/")[2]; return ["", v => renderPostDetail(v, id)]; }
+  if (path.startsWith("/member/")) { const id = +path.split("/")[2]; return ["", v => renderMemberProfile(v, id)]; }
+  if (path.startsWith("/tag/")) { const t = decodeURIComponent(path.split("/")[2] || ""); return ["", v => renderTag(v, t)]; }
   return ["home", renderHome];
 }
 async function route(path, push) {
+  clearWallPoll();
   const [key, fn] = matchRoute(path);
   document.querySelectorAll(".side a[data-view]").forEach(a => a.classList.toggle("on", a.dataset.view === key));
   if (push) history.pushState({}, "", path);
@@ -700,7 +608,7 @@ async function route(path, push) {
 }
 function navigate(path) { route(path, true); }
 
-const FEED_ROUTE_RE = /^\/(?:$|post\/|member\/|members|projects|talent-office|materials|developer|goodbai|admin\/members|search|questions|ask|account|tag\/)/;
+const FEED_ROUTE_RE = /^\/(?:$|post\/|member\/|members|projects|materials|search|questions|ask|account|tag\/)/;
 async function initFeed() {
   FEED_ME = await getMe();
   if (!FEED_ME) return;

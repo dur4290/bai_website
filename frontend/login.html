@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>BAI 피드 — 로그인</title>
-  <link rel="stylesheet" href="/static/app.css?v=20260706pi7">
+  <link rel="stylesheet" href="/static/app.css?v=20260711krds2">
 </head>
 <body style="display:block">
   <div class="login-box">
@@ -28,8 +28,7 @@
         body: JSON.stringify({ name, password })
       });
       if (r.ok) {
-        const me = await r.json();
-        location.href = (me.role === "pi" || me.role === "professor") ? "/cockpit" : "/";
+        location.href = "/";
       }
       else { document.getElementById("err").textContent = "이름 또는 비밀번호가 틀렸습니다."; }
     };
